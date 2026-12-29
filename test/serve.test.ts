@@ -16,7 +16,7 @@ async function fakeEngine(version: string): Promise<string> {
     `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("@VER: memnet|${version}"); process.exit(0); }
+if (args[0] === "version") { console.log("@VER: memnet|${version}"); process.exit(0); }
 const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("MEMNET_")));
 fs.appendFileSync("starts.log", JSON.stringify({ args, env: own }) + "\\n");
 require("node:net").createServer((s) => s.end()).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");

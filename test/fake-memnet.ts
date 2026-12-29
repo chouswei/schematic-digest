@@ -162,7 +162,7 @@ export async function fakeMemNet(labels: string[], session = "sess-fake-0001"): 
         if (fake.ceiling === undefined) return { exit_code: 2, stdout: "", stderr: "@ERR: limit_out_of_range|no raised ceiling is set" };
         state.raised = true;
       }
-      const cap = state.raised ? fake.ceiling : fake.defaultCap;
+      const cap = state.raised && fake.ceiling !== undefined ? fake.ceiling : fake.defaultCap;
       return { exit_code: 0, stdout: `@STAT: max_rows|${cap}|process\n@STAT: rows|${fake.nodes.length + fake.edges.length}|${cap}`, stderr: "" };
     }
     const lines = stdin.split("\n").filter((l) => l !== "");

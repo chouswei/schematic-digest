@@ -9,7 +9,7 @@ import { bigSchematic, changedFixture, EDGES, FIXTURE, home, NODES, refuses } fr
 /** These run against a real memnet 0.23.x on a throwaway loopback serve with a temporary home, or are skipped. */
 function hasMemnet(): boolean {
   try {
-    return /^@VER: memnet\|0\.23\./m.test(execFileSync("memnet", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    return /^@VER: memnet\|0\.23\./m.test(execFileSync("memnet", ["version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
   } catch {
     return false;
   }

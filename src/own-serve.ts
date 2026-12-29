@@ -104,7 +104,8 @@ async function findEngine(configured: string | undefined, env: NodeJS.ProcessEnv
     } catch {
       continue;
     }
-    const out = await run(path, ["--version"], { timeout: 30_000, env }).then(
+    // `version`, not `--version`: memnet forwards the flag to a running serve and fails without one.
+    const out = await run(path, ["version"], { timeout: 30_000, env }).then(
       (r) => r.stdout,
       () => "",
     );
