@@ -66,6 +66,7 @@ npm ci && npm run lint && npm test && npm run build && npm run stamp
 
 Tests against a real MemNet run when `memnet` 0.23.x is on `PATH`, on a temporary serve, and are skipped otherwise.
 The model is in `sysml-models/`; code and tests cite its `SD-R` and `SD-VER` ids.
+The SysML model under `sysml-models/` is exported from the live SysMLEdge desk and is never hand-edited; model export PRs carry no CHANGELOG line.
 
 ## License
 
