@@ -1,0 +1,10 @@
+projectId: schematic-digest
+rev: 801572d3721caf776ffe7633e51176ba266755e5
+desk: sysmledge
+stampVersion: 2
+file: sysml-models/models/behaviour-schematic-digest.sysml d5b4fdfad77ac56d6871c16ed8f9e0fb6e763b7807bd8eaace3f34a98f91944a
+file: sysml-models/models/deploy-schematic-digest.sysml be37e78361618807c468664e51ab3d8f47b15665a1aee02b1cacd3932bec6d73
+file: sysml-models/models/interfaces-schematic-digest.sysml e6f8f6bc84d364c03ea67e6dcc6d3c031a2dc79d27f0a4c1e972eedacdada6ea
+file: sysml-models/models/requirements-schematic-digest.sysml ce522e0dba171545151beaa0c5303d08e96e30c3f231d925ba4e7fae336b5572
+file: sysml-models/models/root-schematic-digest.sysml 5e5e47c1674f86ccb54942fe27cac173e4524c18f68aac80f57bbabf77987f29
+file: sysml-models/models/verification-schematic-digest.sysml 949ccb7b8daada92eaef7835368e49fe63a7ac92d36edde37769636048cbf6f5
