@@ -209,6 +209,9 @@ export async function memnetDown(home: string, port = DEFAULT_PORT): Promise<Mem
         while (Date.now() < until && (await processStart(f.pid)) === f.started) await sleep(100);
       }
       if ((await processStart(f.pid)) === f.started) throw new Refusal("memnetUnavailable", "the memnet serve schematic-digest started did not stop");
+      // A multi-threaded process can read as gone a moment before its socket closes.
+      const closed = Date.now() + 5_000;
+      while (Date.now() < closed && (await accepting(f.port))) await sleep(50);
     }
     await rm(pidPath(home), { force: true });
     return { running: false, servePort: f?.port ?? port };
