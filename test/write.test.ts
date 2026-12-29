@@ -158,5 +158,6 @@ test("SD-VER-05 the CLI never prints a session id", async (t) => {
   assert.equal(await main(["digest", FIXTURE, "--doc", "demo", "--write"], io), 0);
   assert.equal(await main(["digest", FIXTURE, "--doc", "demo", "--write", "--session", fake.session], io), 0);
   assert.equal(await main(["digest", FIXTURE, "--doc", "demo", "--write", "--session", "sess-not-there-0009"], io), 1);
+  assert.equal(await main(["digest", FIXTURE, "--doc", "demo", "--write", `--session=${fake.session}`], io), 2);
   assert.ok(!/sess-(own|fake|not)/.test(lines.join("\n")), lines.join("\n"));
 });

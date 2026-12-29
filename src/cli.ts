@@ -45,7 +45,8 @@ function parse(argv: string[]): { pos: string[]; flags: Map<string, string | tru
     if (BOOL_FLAGS.has(k)) flags.set(k, true);
     else {
       const v = argv[++i];
-      if (v === undefined) throw new Refusal("usage", `--${k} needs a value`);
+      // SD-R11: in --name=value the value may be a session id, so only the name is repeated.
+      if (v === undefined) throw new Refusal("usage", `--${k.split("=")[0]} needs a value`);
       flags.set(k, v);
     }
   }
