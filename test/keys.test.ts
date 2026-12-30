@@ -139,28 +139,28 @@ test("SD-VER-07 tied segments and labels get unique keys that are the same on ev
 });
 
 for (const prune of [false, true]) {
-  test(`SD-VER-07 a changed file does not move hand edits on ordinal-based nodes, prune ${prune}`, async (t) => {
+  test(`SD-VER-07 a changed file does not move hand edits on tiebroken nodes, prune ${prune}`, async (t) => {
     const { fake, write } = await setup(t);
     await write(tied());
-    const sheetKeyed = `${cseg("R3")}/sheet-2`;
-    for (const n of fake.nodes) if ([...ORDINAL_KEYS, sheetKeyed].includes(n.props["key"]!)) annotate(n, n.props["key"]!);
+    const tiedKeys = [...ORDINAL_KEYS, `${cseg("R3")}/sheet-2`];
+    for (const n of fake.nodes) if (tiedKeys.includes(n.props["key"]!)) annotate(n, n.props["key"]!);
     assert.equal(marked(fake).length, 7);
     assert.equal((await write(tied())).noop, true);
 
     const r = await write(tied([{ parts: ["R4"] }]), prune);
     const reported = handWarnings(r);
-    assert.equal(reported.length, 6);
-    for (const key of ORDINAL_KEYS) assert.ok(reported.some((w) => w.includes(` ${key} (note)`)), key);
-    // Only the node told apart by its sheet keeps its edit and stays; no other live node carries one.
-    assert.deepEqual(marked(fake).filter(live).map((n) => n.props["note"]), [sheetKeyed]);
+    assert.equal(reported.length, 7);
+    for (const key of tiedKeys) assert.ok(reported.some((w) => w.includes(` ${key} (note)`)), key);
+    // Told apart by sheet or by order, no tiebroken node keeps its edit: no live node carries one.
+    assert.deepEqual(marked(fake).filter(live), []);
     const retired = marked(fake).filter((n) => !live(n));
     if (prune) {
       assert.equal(retired.length, 0);
       assert.ok(fake.nodes.every((n) => !n.props["key"]!.includes("/retired/")));
     } else {
-      assert.deepEqual(retired.map((n) => n.props["note"]).sort(), [...ORDINAL_KEYS].sort());
+      assert.deepEqual(retired.map((n) => n.props["note"]).sort(), [...tiedKeys].sort());
       for (const n of retired) assert.match(n.props["key"]!, /^demo\/retired\/2\/\d+$/);
-      assert.equal(new Set(retired.map((n) => n.props["key"])).size, 6);
+      assert.equal(new Set(retired.map((n) => n.props["key"])).size, 7);
       // The retired nodes' edges stay behind, flagged, and the new nodes have live ones of their own.
       for (const e of fake.edges) {
         assert.equal(e.props["stale"], retired.includes(e.from) || retired.includes(e.to) ? "true" : "false", e.type);
@@ -168,7 +168,7 @@ for (const prune of [false, true]) {
       const eks = fake.edges.map((e) => e.props["ek"]);
       assert.equal(new Set(eks).size, eks.length);
     }
-    for (const key of ORDINAL_KEYS) {
+    for (const key of tiedKeys) {
       const fresh = fake.nodes.filter((n) => n.props["key"] === key);
       assert.deepEqual([fresh.length, fresh[0]!.props["note"], live(fresh[0]!)], [1, undefined, true], key);
     }
@@ -179,6 +179,50 @@ for (const prune of [false, true]) {
     assert.deepEqual(marked(fake).filter((n) => !live(n)).map((n) => n.props["key"]).sort(), retired.map((n) => n.props["key"]).sort());
   });
 }
+
+for (const prune of [false, true]) {
+  test(`SD-VER-07 an inserted sheet moves no hand edit of a sheet-tiebroken segment or label, prune ${prune}`, async (t) => {
+    const { fake, write } = await setup(t);
+    const twin: Seg = { parts: ["R3"], labels: [false] };
+    const before = xml([ORIGINAL, twin], [twin]);
+    await write(before);
+    // The segment and label on sheet 2, and those of a segment with no tiebreak.
+    const second = [`${cseg("R3")}/sheet-2`, `${cseg("R3")}/sheet-2/clabel/false`];
+    const unique = [cseg("R1", "R2"), `${cseg("R1", "R2")}/clabel/false`];
+    for (const n of fake.nodes) if ([...second, ...unique].includes(n.props["key"]!)) annotate(n, n.props["key"]!);
+    assert.equal(marked(fake).length, 4);
+    const sent = mutations(fake).length;
+    const again = await write(before);
+    assert.deepEqual([again.noop, handWarnings(again), mutations(fake).length], [true, [], sent]);
+    assert.equal(marked(fake).filter(live).length, 4);
+
+    // The former sheet-1 segment now holds the key that ends /sheet-2.
+    const r = await write(xml([], [ORIGINAL, twin], [twin]), prune);
+    assert.deepEqual(handWarnings(r).sort(), [`hand edits detached: SchSeg ${second[0]} (note)`, `hand edits detached: SchLabel ${second[1]} (note)`].sort());
+    assert.deepEqual(marked(fake).filter(live).map((n) => n.props["note"]).sort(), [...unique].sort());
+    assert.deepEqual(marked(fake).filter((n) => !live(n)).map((n) => n.props["note"]).sort(), prune ? [] : [...second].sort());
+    for (const key of second) {
+      const fresh = fake.nodes.filter((n) => n.props["key"] === key);
+      assert.deepEqual(fresh.map((n) => [n.props["note"], live(n)]), [[undefined, true]], key);
+    }
+  });
+}
+
+test('SD-VER-07 a "/" in a net name does not make a key tiebroken', async (t) => {
+  const { fake, write } = await setup(t);
+  // A net name that reads like the tail of a tiebroken key.
+  const net = `N/${"a".repeat(64)}/sheet-1/2/clabel/true/1`;
+  const named = (...segs: Seg[]) => xml(segs).replaceAll('<net name="N">', `<net name="${net}">`);
+  await write(named(ORIGINAL));
+  for (const n of [...kind(fake, "SchSeg"), ...kind(fake, "SchLabel")]) annotate(n, "kept");
+  const r = await write(named(ORIGINAL, INSERTED));
+  assert.equal(r.noop, false);
+  assert.deepEqual(handWarnings(r), []);
+  assert.deepEqual(marked(fake).map((n) => [n.label, live(n), n.props["key"]!.includes(net)]), [
+    ["SchSeg", true, true],
+    ["SchLabel", true, true],
+  ]);
+});
 
 /** Rewrites what a first import stored into the shape the former position keys left. */
 function toPositional(fake: FakeMemNet): void {
