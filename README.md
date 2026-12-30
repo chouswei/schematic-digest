@@ -53,6 +53,13 @@ A graph larger than the session's row cap is refused (`graphExceedsCap`) with no
 again writes nothing. Items gone from the file are flagged `stale`, or deleted with `prune`. Properties you added by hand
 are kept.
 
+A net segment is keyed by its net and the pins it connects, so adding or reordering other segments does not move your
+properties to another one. Segments with the same net and pins are told apart by sheet and then by order, which does not
+survive a change of the file. When your properties on a segment or label can no longer be matched to exactly one node,
+that node is flagged `stale` (deleted with `prune`), nothing is copied, and `warnings` names the node and the
+properties. A node that could be confused with a new one is renamed to `<doc>/retired/<generation>/<m>`. Segments and
+labels stored under the earlier keys by file position are converted on the next write, even of the same file.
+
 ## Refusals
 
 `usage`, `notXml`, `unsupportedFormat`, `sessionRequired`, `schemaMissing`, `memnetUnavailable`, `nonLoopbackHost`,

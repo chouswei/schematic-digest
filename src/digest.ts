@@ -7,7 +7,7 @@ import { configHome } from "./home.js";
 import { assertLoopback, openSession, raiseRows, type Limits, type Serve } from "./memnet.js";
 import { locked, ownServe } from "./own-serve.js";
 import { detectFormat, readerFor } from "./reader.js";
-import { writeGraph, type WriteCounts } from "./reimport.js";
+import { writeGraph, type WriteCounts, type Written } from "./reimport.js";
 import { storedSession, storeSession } from "./sessions.js";
 
 /** SD-R01. The one operation behind the library API, the CLI command and the schematic_digest tool. */
@@ -83,7 +83,7 @@ async function sessionFor(home: string, serve: Serve, doc: string, given: string
 }
 
 /** SD-R03, SD-R10. Writes go to the loopback serve this package started, and to no other. */
-async function write(input: DigestInput, graph: Graph, sha256: string, o: DigestOptions): Promise<WriteCounts & { rowCap: number }> {
+async function write(input: DigestInput, graph: Graph, sha256: string, o: DigestOptions): Promise<Written & { rowCap: number }> {
   const host = o.host ?? "127.0.0.1";
   assertLoopback(host);
   const home = configHome(o.env);
@@ -112,12 +112,13 @@ export async function digestSchematic(input: DigestInput, options: DigestOptions
   const reader = readerFor(input.format ?? detectFormat(input.file, text));
   const sch = reader.read(text, input.doc, basename(input.file, extname(input.file)));
 
-  return {
+  const base = {
     dryRun,
     sourceSha256: sha256,
     nodeCounts: counts(NODE_KINDS, sch.graph.nodes.map((n) => n.label)),
     edgeCounts: counts(EDGE_KINDS, sch.graph.edges.map((e) => e.type)),
-    warnings: sch.warnings,
-    ...(dryRun ? { noop: false, created: 0, updated: 0, unchanged: 0, stale: 0, pruned: 0 } : await write(input, sch.graph, sha256, options)),
   };
+  if (dryRun) return { ...base, warnings: sch.warnings, noop: false, created: 0, updated: 0, unchanged: 0, stale: 0, pruned: 0 };
+  const { warnings, ...written } = await write(input, sch.graph, sha256, options);
+  return { ...base, warnings: [...sch.warnings, ...warnings], ...written };
 }
