@@ -63,7 +63,18 @@ package SchematicDigestRequirements {
     doc /* The circuit graph SHALL use the eight node labels SchDoc, SchSheet, SchPart, SchGate, SchPin, SchNet, SchSeg and SchLabel, and the eleven edge types hasSheet, sheetOf, gateOf, pinOf, pinGate, pinOnNet, segOf, segOnSheet, segPin, labelOf and labelOnSheet. */
     doc /* Reason: consumers need nets as first-class nodes with pin endpoints, and sheet membership of parts and net segments to draw net by net and print xref sheet numbers. */
     requirement stableKeys : SdReq {
-      doc /* Every node SHALL carry a key property built from the document key doc and the schematic names: <doc>, <doc>/sheet/<n>, <doc>/part/<name>, <doc>/gate/<part>/<gate>, <doc>/pin/<part>/<gate>/<pin>, <doc>/net/<name>, <doc>/seg/<net>/<sheet>/<i> and <doc>/label/<net>/<sheet>/<i>/<j>. */
+      doc /* Every node SHALL carry a key property built from the document key doc and the schematic names: <doc>, <doc>/sheet/<n>, <doc>/part/<name>, <doc>/gate/<part>/<gate>, <doc>/pin/<part>/<gate>/<pin> and <doc>/net/<name>; SchSeg and SchLabel SHALL use the content keys segmentContentKey, segmentTieBreak and labelContentKey. */
+    }
+    requirement segmentContentKey : SdReq {
+      doc /* Each SchSeg key SHALL start as <doc>/cseg/<net>/<h>, where h is the lowercase hexadecimal SHA-256 of the UTF-8 compact JSON array [net, pins], and pins is the deduplicated list of [part, gate, pin] arrays for the pin references that produce that segment's segPin edges, sorted lexicographically by Unicode code point on part, then gate, then pin; a segment with no such pin reference SHALL use an empty pins list. */
+      doc /* Reason: inserting or reordering other segments of the same net must not change the key of a segment or move its hand edits. The cseg and clabel prefixes distinguish content keys from the former positional seg and label keys. */
+    }
+    requirement segmentTieBreak : SdReq {
+      doc /* When two or more segments of a document have the same net and sorted pin refs, each such SchSeg key SHALL append /sheet-<n>, where n is its sheet number; when two or more of them are also on the same sheet, each such SchSeg key SHALL further append /<k>, where k is its 1-based ordinal among only the segments with that same net, sorted pin refs and sheet, in file order. */
+      doc /* Reason: sheet numbers and ordinals within a tied group make every key unique and deterministic without using geometry (SD-R06). Limit: an ordinal does not identify a segment across changed files, so SD-R05 reports hand edits on ordinal-based segments and their labels as stale on any changed write; inserting, removing or reordering sheets also changes a key that contains a sheet number, and makes its hand edits stale. */
+    }
+    requirement labelContentKey : SdReq {
+      doc /* Each SchLabel key SHALL be <parent SchSeg key>/clabel/<xref>, where xref is true or false; when its parent segment has two or more labels with the same xref value, each such SchLabel key SHALL append /<k>, where k is its 1-based ordinal among only those labels of that segment, in file order. */
     }
     requirement netsFirstClass : SdReq {
       doc /* Each net SHALL be a SchNet node, each pin of each placed gate a SchPin node, joined by pinOnNet (SchPin to SchNet) and pinOf (SchPin to SchPart). */
@@ -77,13 +88,13 @@ package SchematicDigestRequirements {
     requirement provenance : SdReq {
       doc /* Every imported node SHALL carry src=<doc> and every imported edge SHALL carry srcDoc=<doc>, and both gen=<n>, the import generation. */
     }
-    :>> method = VerificationMethod::test; :>> verifiedBy = ("SD-VER-01"); :>> group = "graph";
+    :>> method = VerificationMethod::test; :>> verifiedBy = ("SD-VER-01", "SD-VER-07"); :>> group = "graph";
   }
 
   requirement <'SD-R05'> ReimportIdempotent : SdReq {
     doc /* Importing the same schematic again into the same session SHALL leave the same graph: no duplicate nodes or edges. */
     requirement nodeMerge : SdReq {
-      doc /* Nodes SHALL be written with MERGE on label and key, then SET of the imported properties. */
+      doc /* After applying retireAmbiguousNodes, nodes SHALL be written with MERGE on label and key, then SET of the imported properties. */
     }
     requirement edgeDiff : SdReq {
       doc /* Edges SHALL be created only when no edge of the same type, ends and srcDoc=<doc> exists, found by a read first. */
@@ -97,10 +108,24 @@ package SchematicDigestRequirements {
     requirement keepManualEdits : SdReq {
       doc /* A re-import SHALL NOT change or remove properties that digestSchematic does not write. */
     }
-    requirement sameFileNoop : SdReq {
-      doc /* When the file sha256 equals the sourceSha256 stored on SchDoc, a write SHALL be a no-op. */
+    requirement retireAmbiguousNodes : SdReq {
+      doc /* On every write that is not a no-op, before merging, digestSchematic SHALL treat as unmatched every stored SchSeg or SchLabel that carries properties added by hand, does not already have a key of the form <doc>/retired/<generation>/<m>, and either has an ordinal tiebreaker in its own key or in the key of its parent SchSeg, or shares its label and key with another stored node, or whose label and key match more than one node of the new graph; it SHALL mark each such stored node stale=true under staleNotDeleted and SHALL rename its key to one unique to this document, <doc>/retired/<generation>/<m>, keeping its hand-added properties, unless prune deletes it. */
+      doc /* Reason: a later node with the same key must not inherit hand edits whose owner could not be determined. */
     }
-    :>> method = VerificationMethod::test; :>> verifiedBy = ("SD-VER-02"); :>> group = "graph";
+    requirement staleHandEdits : SdReq {
+      doc /* On re-import, when a stored SchSeg or SchLabel carries properties added by hand and its label and key do not match exactly one stored node and exactly one node of the new graph, or SD-R05 retireAmbiguousNodes applies, digestSchematic SHALL mark that stored node stale=true, or delete it when prune is true, and SHALL NOT copy or move those properties to any other node. */
+    }
+    requirement reportStaleHandEdits : SdReq {
+      doc /* The write that marks a node stale under staleHandEdits, and any write that prunes a stored SchSeg or SchLabel carrying properties added by hand, SHALL add to the existing warnings result one entry naming the node kind, the node's original or current key and the names of its hand-added properties, without their values. */
+      doc /* Reason: the user must be told which edits were detached; using the existing warnings keeps the result interface unchanged. */
+    }
+    requirement migratePositionalKeys : SdReq {
+      doc /* When the stored graph contains live SchSeg or SchLabel nodes with the former positional keys <doc>/seg/<net>/<sheet>/<i> or <doc>/label/<net>/<sheet>/<i>/<j>, the next write SHALL process the document even if the file sha256 is unchanged, SHALL mark those former nodes stale=true or delete them with prune, and SHALL report their hand-added properties under staleHandEdits and reportStaleHandEdits without transferring them. */
+    }
+    requirement sameFileNoop : SdReq {
+      doc /* When the file sha256 equals the sourceSha256 stored on SchDoc and the stored graph has no live SchSeg or SchLabel with the former positional keys, a write SHALL be a no-op. */
+    }
+    :>> method = VerificationMethod::test; :>> verifiedBy = ("SD-VER-02", "SD-VER-07"); :>> group = "graph";
   }
 
   requirement <'SD-R06'> NoGeometry : SdReq {
