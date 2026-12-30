@@ -71,7 +71,7 @@ package SchematicDigestRequirements {
     }
     requirement segmentTieBreak : SdReq {
       doc /* When two or more segments of a document have the same net and sorted pin refs, each such SchSeg key SHALL append /sheet-<n>, where n is its sheet number; when two or more of them are also on the same sheet, each such SchSeg key SHALL further append /<k>, where k is its 1-based ordinal among only the segments with that same net, sorted pin refs and sheet, in file order. */
-      doc /* Reason: sheet numbers and ordinals within a tied group make every key unique and deterministic without using geometry (SD-R06). Limit: an ordinal does not identify a segment across changed files, so SD-R05 reports hand edits on ordinal-based segments and their labels as stale on any changed write; inserting, removing or reordering sheets also changes a key that contains a sheet number, and makes its hand edits stale. */
+      doc /* Reason: sheet numbers and ordinals within a tied group make every key unique and deterministic without using geometry (SD-R06). Limit: neither a sheet number nor an ordinal identifies a segment across changed files; inserting, removing or reordering sheets or segments can give the same tiebroken key to another segment. SD-R05 therefore reports hand edits on every sheet- or ordinal-tiebroken segment and its labels as stale on any changed write. */
     }
     requirement labelContentKey : SdReq {
       doc /* Each SchLabel key SHALL be <parent SchSeg key>/clabel/<xref>, where xref is true or false; when its parent segment has two or more labels with the same xref value, each such SchLabel key SHALL append /<k>, where k is its 1-based ordinal among only those labels of that segment, in file order. */
@@ -109,7 +109,7 @@ package SchematicDigestRequirements {
       doc /* A re-import SHALL NOT change or remove properties that digestSchematic does not write. */
     }
     requirement retireAmbiguousNodes : SdReq {
-      doc /* On every write that is not a no-op, before merging, digestSchematic SHALL treat as unmatched every stored SchSeg or SchLabel that carries properties added by hand, does not already have a key of the form <doc>/retired/<generation>/<m>, and either has an ordinal tiebreaker in its own key or in the key of its parent SchSeg, or shares its label and key with another stored node, or whose label and key match more than one node of the new graph; it SHALL mark each such stored node stale=true under staleNotDeleted and SHALL rename its key to one unique to this document, <doc>/retired/<generation>/<m>, keeping its hand-added properties, unless prune deletes it. */
+      doc /* On every write that is not a no-op, before merging, digestSchematic SHALL treat as unmatched every stored SchSeg or SchLabel that carries properties added by hand, does not already have a key of the form <doc>/retired/<generation>/<m>, and either has a tiebreaker (a sheet suffix /sheet-<n>, an ordinal suffix /<k>, or both) in its own key or in the key of its parent SchSeg, or shares its label and key with another stored node, or whose label and key match more than one node of the new graph; it SHALL mark each such stored node stale=true under staleNotDeleted and SHALL rename its key to one unique to this document, <doc>/retired/<generation>/<m>, keeping its hand-added properties, unless prune deletes it. */
       doc /* Reason: a later node with the same key must not inherit hand edits whose owner could not be determined. */
     }
     requirement staleHandEdits : SdReq {
