@@ -221,7 +221,7 @@ test("SD-VER-07 stored nodes sharing one key are each retired with their own han
   const { fake, write } = await setup(t);
   await write(xml([ORIGINAL]));
   const [first] = kind(fake, "SchSeg");
-  const second = { label: "SchSeg", props: { ...first!.props, note: "b" } };
+  const second: FakeNode = { label: "SchSeg", props: { ...first!.props, note: "b" } };
   fake.nodes.push(second);
   annotate(first!, "a");
   const r = await write(xml([ORIGINAL, INSERTED]));
@@ -237,7 +237,7 @@ test("SD-VER-07 a node whose properties are a part of another's is retired after
   await write(xml([ORIGINAL]));
   const [first] = kind(fake, "SchSeg");
   annotate(first!, "a");
-  const second = { label: "SchSeg", props: { ...first!.props, more: "x" } };
+  const second: FakeNode = { label: "SchSeg", props: { ...first!.props, more: "x" } };
   fake.nodes.push(second);
   const r = await write(xml([ORIGINAL, INSERTED]));
   assert.equal(handWarnings(r).length, 2);
@@ -251,7 +251,7 @@ test("SD-VER-07 a hand value holding a MemNet keyword is left out of the pattern
   const { fake, write } = await setup(t);
   await write(xml([ORIGINAL]));
   const [first] = kind(fake, "SchSeg");
-  const second = { label: "SchSeg", props: { ...first!.props, note: "b" } };
+  const second: FakeNode = { label: "SchSeg", props: { ...first!.props, note: "b" } };
   fake.nodes.push(second);
   annotate(first!, "please set aside");
   first!.props["more"] = "x";
