@@ -64,11 +64,14 @@ export function labelKeys(segmentKey: string, xrefs: readonly boolean[]): string
 
 const after = (key: string, prefix: string): string | undefined => (key.startsWith(prefix) ? key.slice(prefix.length) : undefined);
 
-/** An ordinal in the key itself or, for a label, in the key of its segment (SD-R05 retireAmbiguousNodes). */
-export function hasOrdinal(doc: string, key: string): boolean {
+/**
+ * A sheet suffix or an ordinal in the key itself or, for a label, in the key of its segment (SD-R05
+ * retireAmbiguousNodes). The suffixes are only looked for after the hash: a net name may hold "/".
+ */
+export function hasTiebreak(doc: string, key: string): boolean {
   const rest = after(key, `${doc}/cseg/`);
   if (rest === undefined) return false;
-  return /\/[0-9a-f]{64}\/sheet-\d+\/\d+(\/clabel\/(true|false)(\/\d+)?)?$/.test(rest) || /\/clabel\/(true|false)\/\d+$/.test(rest);
+  return /\/[0-9a-f]{64}(\/sheet-\d+(\/\d+)?(\/clabel\/(true|false)(\/\d+)?)?|\/clabel\/(true|false)\/\d+)$/.test(rest);
 }
 
 /** <doc>/retired/<generation>/<m> */

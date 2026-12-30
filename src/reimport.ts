@@ -1,6 +1,6 @@
 import { Refusal } from "./errors.js";
 import { EDGE_KINDS, NODE_KINDS, NODE_PROPS, type EdgeKind, type Graph, type GraphNode, type NodeKind } from "./graph.js";
-import { hasOrdinal, isPositionalKey, isRetiredKey } from "./keys.js";
+import { hasTiebreak, isPositionalKey, isRetiredKey } from "./keys.js";
 import {
   assertLoopback,
   createEdgeLine,
@@ -188,7 +188,7 @@ function retirements(old: Existing, graph: Graph, doc: string, gen: string): Ret
   for (const [id, sharing] of old.nodes) {
     const { label, key } = sharing[0]!;
     if (!EDITABLE.includes(label) || isRetiredKey(doc, key)) continue;
-    if (!hasOrdinal(doc, key) && sharing.length === 1 && (inGraph.get(id) ?? 0) <= 1) continue;
+    if (!hasTiebreak(doc, key) && sharing.length === 1 && (inGraph.get(id) ?? 0) <= 1) continue;
     // The most detailed first, so a node whose properties are a part of another's is unique once that one is renamed.
     const marked = sharing.filter(hasHandEdits).sort((a, b) => Object.keys(values(b)).length - Object.keys(values(a)).length);
     let remaining = sharing;
