@@ -1,6 +1,6 @@
 {
   "name": "schematic-digest",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read Eagle 6+ / Fusion schematics into a MemNet circuit graph: library, CLI and MCP tool.",
   "type": "module",
   "license": "MIT",
