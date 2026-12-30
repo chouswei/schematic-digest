@@ -141,6 +141,61 @@ export async function read(t: Target, query: string): Promise<Row[]> {
   }
 }
 
+const UNESCAPED: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
+
+/** The names in one shaped node line, "(:Label {a: 'x', b: 2})", and the value of its key. */
+function shapedNode(line: string): { label: string; names: string[]; key: string | undefined } | undefined {
+  const m = /^\(:(\w+) \{(.*)\}\)$/.exec(line);
+  if (!m) return undefined;
+  // A comma separates properties only outside strings, lists and maps.
+  const tokens = m[2]!.match(/'(?:\\.|[^'\\])*'|[[\]{},]|[^'[\]{},]+/g) ?? [];
+  const items = [""];
+  let depth = 0;
+  for (const token of tokens) {
+    if (token === "[" || token === "{") depth++;
+    else if (token === "]" || token === "}") depth--;
+    if (token === "," && depth === 0) items.push("");
+    else items[items.length - 1] += token;
+  }
+  let key: string | undefined;
+  const names = items.map((item) => {
+    const colon = item.indexOf(":");
+    const name = item.slice(0, colon).trim();
+    if (name === "key") {
+      const value = item.slice(colon + 1).trim();
+      key = value.startsWith("'") ? value.slice(1, -1).replace(/\\(.)/g, (_m, c: string) => UNESCAPED[c] ?? c) : value;
+    }
+    return name;
+  });
+  return { label: m[1]!, names, key };
+}
+
+/**
+ * SD-R05. Every property name on this document's nodes of one label, and the keys of the nodes they were read from.
+ * A bounded read returns only the properties it names, so the names added by hand come from the pin map, which lists
+ * whole nodes.
+ */
+export async function propertyNames(t: Target, label: string, doc: string): Promise<{ names: Set<string>; keys: Set<string> }> {
+  const found = { names: new Set<string>(), keys: new Set<string>() };
+  const args = ["query", "pin-map", "--kind", label, "--locator", `src=${doc}`, "--depth", "0", "--max-rows", "500", "--session", t.session];
+  let page = ["--paged"];
+  for (let pages = 0; pages <= t.rowCap; pages++) {
+    const r = await roundTrip(t, { args: [...args, ...page], stdin: "" });
+    check(r);
+    let cursor = "-";
+    for (const line of r.stdout.split("\n")) {
+      if (line.startsWith("@STAT: pin_map_cursor|")) cursor = line.split("|")[1] ?? "-";
+      const node = shapedNode(line);
+      if (node?.label.toLowerCase() !== label.toLowerCase()) continue;
+      for (const name of node.names) found.names.add(name);
+      if (node.key !== undefined) found.keys.add(node.key);
+    }
+    if (cursor === "-") return found;
+    page = ["--cursor", cursor];
+  }
+  throw unavailable("did not finish listing the nodes");
+}
+
 /** Sends GQL mutate lines, at most BATCH_LINES in one request. */
 export async function mutate(t: Target, lines: string[], dryRun = false): Promise<void> {
   for (const batch of batches(lines)) {
@@ -176,16 +231,16 @@ export function mergeNodeLine(n: GraphNode, props: Record<string, string>): stri
 }
 
 /** A stable handle for one edge: MemNet addresses relationships by their properties. */
-export function edgeKey(e: GraphEdge): string {
-  return createHash("sha256").update(`${e.type}\u0000${e.from.key}\u0000${e.to.key}`).digest("hex").slice(0, 32);
+export function edgeKey(e: GraphEdge, salt = ""): string {
+  return createHash("sha256").update(`${e.type}\u0000${e.from.key}\u0000${e.to.key}${salt}`).digest("hex").slice(0, 32);
 }
 
 /**
  * SD-R05 provenance. MemNet reserves the edge field "src" for the edge's own start node, so an edge carries the
  * document key as "srcDoc"; nodes carry it as "src".
  */
-export function createEdgeLine(e: GraphEdge, doc: string, gen: string): string {
-  const props = `srcDoc:${quote(doc)}, ek:${quote(edgeKey(e))}, gen:${quote(gen)}, stale:'false'`;
+export function createEdgeLine(e: GraphEdge, doc: string, gen: string, ek = edgeKey(e)): string {
+  const props = `srcDoc:${quote(doc)}, ek:${quote(ek)}, gen:${quote(gen)}, stale:'false'`;
   return `MATCH ${pattern("a", e.from)}, ${pattern("b", e.to)} CREATE (a)-[:${e.type} {${props}}]->(b)`;
 }
 

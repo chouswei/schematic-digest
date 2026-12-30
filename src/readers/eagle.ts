@@ -1,4 +1,5 @@
 import { Refusal } from "../errors.js";
+import { labelKeys, segmentKeys, type PinRef, type SegmentContent } from "../keys.js";
 import type { FormatReader, Schematic } from "../reader.js";
 import type { EdgeKind, GraphEdge, GraphNode, NodeKind, Ref } from "../graph.js";
 import { kid, kids, parseXml, path, type XmlElement } from "../xml.js";
@@ -202,44 +203,54 @@ export function parseSchematic(source: string, doc: string, docName: string): Sc
   });
 
   const nets = new Map<string, { className: string; sheets: Set<number> }>();
+  // Segments are collected first: a key depends on every segment of the document (SD-R04).
+  const segments: Array<SegmentContent & { pins: PinRef[]; index: number; sheetRef: Ref; pinRefs: Ref[]; xrefs: boolean[] }> = [];
   sheets.forEach((sheet, i) => {
     const n = i + 1;
     const sheetRef = sheetRefs[i]!;
-    const segments = new Map<string, number>();
+    const perNet = new Map<string, number>();
     for (const netEl of path(sheet, "nets", "net")) {
       const net = at(netEl, "name");
       const cls = at(netEl, "class");
       const entry = nets.get(net) ?? { className: classes.get(cls) ?? cls, sheets: new Set<number>() };
       nets.set(net, entry);
       entry.sheets.add(n);
-      const netRef: Ref = { label: "SchNet", key: `${doc}/net/${net}` };
       for (const seg of kids(netEl, "segment")) {
-        const index = (segments.get(net) ?? 0) + 1;
-        segments.set(net, index);
-        const segRef = node("SchSeg", `${doc}/seg/${net}/${n}/${index}`, { net, sheet: String(n), index: String(index) });
-        edge("segOf", segRef, netRef);
-        edge("segOnSheet", segRef, sheetRef);
+        const index = (perNet.get(net) ?? 0) + 1;
+        perNet.set(net, index);
+        const found: PinRef[] = [];
+        const pinRefs: Ref[] = [];
         for (const ref of kids(seg, "pinref")) {
           if (frameParts.has(at(ref, "part"))) continue;
-          const pinRef = pins.get(`${at(ref, "part")}\u0000${at(ref, "gate")}\u0000${at(ref, "pin")}`);
+          const name: PinRef = [at(ref, "part"), at(ref, "gate"), at(ref, "pin")];
+          const pinRef = pins.get(name.join("\u0000"));
           if (!pinRef) {
             warn("pin references to unknown pins");
             continue;
           }
-          edge("segPin", segRef, pinRef);
-          edge("pinOnNet", pinRef, netRef);
+          found.push(name);
+          pinRefs.push(pinRef);
         }
-        kids(seg, "label").forEach((label, j) => {
-          const labelRef = node("SchLabel", `${doc}/label/${net}/${n}/${index}/${j + 1}`, {
-            net,
-            sheet: String(n),
-            xref: at(label, "xref") === "yes" ? "true" : "false",
-          });
-          edge("labelOf", labelRef, segRef);
-          edge("labelOnSheet", labelRef, sheetRef);
-        });
+        const xrefs = kids(seg, "label").map((label) => at(label, "xref") === "yes");
+        segments.push({ net, sheet: n, index, sheetRef, pins: found, pinRefs, xrefs });
       }
     }
+  });
+  const keys = segmentKeys(doc, segments);
+  segments.forEach((s, i) => {
+    const netRef: Ref = { label: "SchNet", key: `${doc}/net/${s.net}` };
+    const segRef = node("SchSeg", keys[i]!, { net: s.net, sheet: String(s.sheet), index: String(s.index) });
+    edge("segOf", segRef, netRef);
+    edge("segOnSheet", segRef, s.sheetRef);
+    for (const pinRef of s.pinRefs) {
+      edge("segPin", segRef, pinRef);
+      edge("pinOnNet", pinRef, netRef);
+    }
+    labelKeys(segRef.key, s.xrefs).forEach((key, j) => {
+      const labelRef = node("SchLabel", key, { net: s.net, sheet: String(s.sheet), xref: String(s.xrefs[j]) });
+      edge("labelOf", labelRef, segRef);
+      edge("labelOnSheet", labelRef, s.sheetRef);
+    });
   });
   for (const [name, e] of nets) {
     node("SchNet", `${doc}/net/${name}`, { name, class: e.className, sheets: [...e.sheets].join(",") });

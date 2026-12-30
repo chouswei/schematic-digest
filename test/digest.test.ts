@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -69,7 +70,8 @@ test("SD-VER-01 stable keys, nets linked to pins and pins to parts, sheet member
   assert.ok(has("pinOnNet", "demo/pin/U1/B/I", "demo/net/LINK"));
   assert.ok(has("pinOf", "demo/pin/U1/B/I", "demo/part/U1"));
   assert.ok(has("sheetOf", "demo/gate/U1/B", "demo/sheet/2"));
-  assert.ok(has("segPin", "demo/seg/GND/1/2", "demo/pin/U1/P/VSS"));
+  const vss = createHash("sha256").update('["GND",[["U1","P","VSS"]]]').digest("hex");
+  assert.ok(has("segPin", `demo/cseg/GND/${vss}`, "demo/pin/U1/P/VSS"));
 });
 
 test("SD-VER-01 no position, wire point or junction in the graph", async () => {

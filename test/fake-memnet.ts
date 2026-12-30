@@ -2,7 +2,8 @@ import { createServer, type Server, type Socket } from "node:net";
 
 /**
  * A throwaway stand-in for memnet serve on 127.0.0.1: length-prefixed JSON requests, an in-memory graph, and only
- * the statements and bounded reads the importer sends, with reads a page at a time. Like MemNet it keeps properties a later SET does not name, ignores an empty
+ * the statements and bounded reads the importer sends, with reads a page at a time. A pattern that matches several
+ * nodes is a cue conflict, and the pin map lists whole nodes. Like MemNet it keeps properties a later SET does not name, ignores an empty
  * value on an existing node, and refuses unknown labels and sessions (echoing the session id, so a test can check
  * that the client does not repeat it).
  */
@@ -67,14 +68,20 @@ export async function fakeMemNet(labels: string[], session = "sess-fake-0001"): 
   const known = (label: string): void => {
     if (!fake.labels.has(label)) throw new MemNetError(`unknown_tag|${label} not in schema`);
   };
-  const need = (label: string, key: string): FakeNode => {
+  /** The one node a pattern names, if any. */
+  const one = (label: string, props: Record<string, string>): FakeNode | undefined => {
     known(label);
-    const n = fake.node(label, unquote(key));
+    const hits = fake.nodes.filter((n) => n.label === label && Object.entries(props).every(([k, v]) => n.props[k] === v));
+    if (hits.length > 1) throw new MemNetError("cue_conflict|several nodes match");
+    return hits[0];
+  };
+  const need = (label: string, key: string): FakeNode => {
+    const n = one(label, { key: unquote(key) });
     if (!n) throw new MemNetError("not_found|no node");
     return n;
   };
 
-  function apply(line: string, dryRun: boolean): void {
+  function apply(line: string, dryRun: boolean, before: ReadonlyMap<FakeNode, Record<string, string>>): void {
     let m = new RegExp(`^CREATE ${node("n")}$`).exec(line);
     if (m) {
       known(m[1]!);
@@ -85,7 +92,7 @@ export async function fakeMemNet(labels: string[], session = "sess-fake-0001"): 
     if (m) {
       known(m[1]!);
       const set = assignments(m[3]!, new RegExp(`n\\.(\\w+) = ${STR}`, "g"));
-      const found = fake.node(m[1]!, unquote(m[2]!));
+      const found = one(m[1]!, { key: unquote(m[2]!) });
       if (dryRun) return;
       if (!found) fake.nodes.push({ label: m[1]!, props: { key: unquote(m[2]!), ...set } });
       else for (const [k, v] of Object.entries(set)) if (v !== "") found.props[k] = v;
@@ -113,6 +120,19 @@ export async function fakeMemNet(labels: string[], session = "sess-fake-0001"): 
       if (dryRun) return;
       if (action === "DELETE r") fake.edges.splice(fake.edges.indexOf(hits[0]!), 1);
       else for (const e of hits) Object.assign(e.props, assignments(action, new RegExp(`r\\.(\\w+) = ${STR}`, "g")));
+      return;
+    }
+    m = new RegExp(`^MATCH \\(n:(\\w+) \\{(.*)\\}\\) SET (n\\..*)$`).exec(line);
+    if (m) {
+      // MemNet cuts the statement at these words, quoted or not, and matches against the store as it was before the request.
+      if (/ (create|set|detach|delete) /i.test(m[2]!)) throw new MemNetError("parse_error|pattern cut short");
+      known(m[1]!);
+      const wanted = Object.entries(assignments(m[2]!, new RegExp(`(\\w+):${STR}`, "g")));
+      const hits = [...before].filter(([n, props]) => n.label === m![1] && wanted.every(([k, v]) => props[k] === v));
+      if (hits.length > 1) throw new MemNetError("cue_conflict|several nodes match");
+      const found = hits[0]?.[0];
+      if (!found) throw new MemNetError("not_found|no node");
+      if (!dryRun) Object.assign(found.props, assignments(m[3]!, new RegExp(`n\\.(\\w+) = ${STR}`, "g")));
       return;
     }
     throw new MemNetError("parse_error|statement not understood");
@@ -145,6 +165,24 @@ export async function fakeMemNet(labels: string[], session = "sess-fake-0001"): 
     return ["@READ: columns=[]|limit=500", ...page, `@STAT: read_cursor|${next}|-`].join("\n");
   }
 
+  /** Whole nodes, shaped as MemNet prints them, a page at a time. */
+  function pinMap(args: string[]): string {
+    const at = args.indexOf("--cursor");
+    const skip = at < 0 ? 0 : Number(args[at + 1]);
+    const label = args[args.indexOf("--kind") + 1]!;
+    const doc = args[args.indexOf("--locator") + 1]!.replace(/^src=/, "");
+    known(label);
+    const hits = fake.nodes.filter((n) => n.label === label && n.props["src"] === doc);
+    if (hits.length === 0) return "## CueMiss\n@STAT: pin_map_cursor|-|-";
+    const shown = (v: string): string => `'${v.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n")}'`;
+    const lines = hits.slice(skip, skip + fake.page).map((n) => {
+      const props = Object.entries(n.props).filter(([, v]) => v !== "");
+      return `(:${label} {${props.map(([k, v]) => `${k}: ${shown(v)}`).join(", ")}})`;
+    });
+    const next = skip + fake.page < hits.length ? String(skip + fake.page) : "-";
+    return [`## CueConflict |Q|=${hits.length}`, ...lines, `@STAT: pin_map_cursor|${next}|-`].join("\n");
+  }
+
   function run(args: string[], stdin: string): { exit_code: number; stdout: string; stderr: string } {
     if (args[0] === "session" && args[1] === "open") {
       args.forEach((a, i) => {
@@ -168,9 +206,11 @@ export async function fakeMemNet(labels: string[], session = "sess-fake-0001"): 
     const lines = stdin.split("\n").filter((l) => l !== "");
     try {
       if (args[0] === "query" && args[1] === "gql-read") return { exit_code: 0, stdout: query(args), stderr: "" };
+      if (args[0] === "query" && args[1] === "pin-map") return { exit_code: 0, stdout: pinMap(args), stderr: "" };
       if (args[0] !== "mutate") throw new MemNetError("bad_request|unknown command");
       if (lines.length > 1000) throw new MemNetError("batch_too_large|1000");
-      for (const line of lines) apply(line, args.includes("--dry-run"));
+      const before = new Map(fake.nodes.map((n) => [n, { ...n.props }]));
+      for (const line of lines) apply(line, args.includes("--dry-run"), before);
       return { exit_code: 0, stdout: "", stderr: `ok=${lines.length} fail=0` };
     } catch (e) {
       if (!(e instanceof MemNetError)) throw e;

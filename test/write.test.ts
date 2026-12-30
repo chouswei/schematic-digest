@@ -54,16 +54,17 @@ test("SD-VER-02 a changed file flags what is gone, keeps hand-added properties, 
   const file = await changedFixture();
 
   const r = await digestSchematic({ ...base, file }, { env });
-  assert.deepEqual([r.noop, r.created, r.pruned], [false, 0, 0]);
+  // The segment that lost its pin of R3 is another segment now: it, its label and their five edges are new.
+  assert.deepEqual([r.noop, r.created, r.pruned], [false, 7, 0]);
   assert.ok(r.stale > 0);
   assert.equal(staleItems(fake), r.stale);
-  assert.equal(rowsOf(fake), rows);
+  assert.equal(rowsOf(fake), rows + 7);
   assert.equal(r1().props["value"], "1k5");
   assert.equal(r1().props["note"], "checked by hand");
 
   const pruned = await digestSchematic({ ...base, file, prune: true }, { env });
   assert.deepEqual([pruned.noop, pruned.pruned, pruned.stale], [false, r.stale, 0]);
-  assert.equal(rowsOf(fake), rows - r.stale);
+  assert.equal(rowsOf(fake), rows + 7 - r.stale);
   assert.equal(fake.node("SchPart", "demo/part/R3"), undefined);
   assert.ok(fake.node("SchPart", "other/part/R3"));
   assert.equal(r1().props["note"], "checked by hand");
